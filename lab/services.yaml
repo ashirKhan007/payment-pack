@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: Service
+metadata: {name: postgres}
+spec: {selector: {app: postgres}, ports: [{port: 5432}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: payment-pack, key: token}}}
+          ports: [{containerPort: 5432}]
+          readinessProbe: {exec: {command: [psql, -h, 127.0.0.1, -U, postgres, -d, wallet, -c, "select 1"]}, periodSeconds: 2}
+          volumeMounts: [{name: init, mountPath: /docker-entrypoint-initdb.d}]
+      volumes:
+        - {name: init, configMap: {name: postgres-init}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: postgres-init}
+data: {databases.sql: "CREATE DATABASE carrier; CREATE DATABASE wallet;"}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: carrier}
+spec: {selector: {app: carrier}, ports: [{name: api, port: 8081}, {name: chf, port: 7777}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: carrier}
+spec:
+  selector: {matchLabels: {app: carrier}}
+  template:
+    metadata: {labels: {app: carrier}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: carrier
+          image: payment-pack:lab
+          imagePullPolicy: Never
+          command: [node, src/carrier/main.ts]
+          env:
+            - {name: SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: payment-pack, key: token}}}
+            - {name: DATABASE_URL, value: "postgres://postgres:$(SERVICE_TOKEN)@postgres/carrier"}
+            - {name: LAB, value: "1"}
+            - {name: SUBSCRIBERS, value: "999700000000001:920000000001,999700000000002:920000000002"}
+          ports: [{containerPort: 8081}, {containerPort: 7777}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8081}, periodSeconds: 2}
+          securityContext: {runAsNonRoot: true, runAsUser: 1000, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: wallet}
+spec: {selector: {app: wallet}, ports: [{port: 8080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: wallet}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: wallet}}
+  template:
+    metadata: {labels: {app: wallet}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: wallet
+          image: payment-pack:lab
+          imagePullPolicy: Never
+          command: [node, src/wallet/main.ts]
+          env:
+            - {name: SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: payment-pack, key: token}}}
+            - {name: DATABASE_URL, value: "postgres://postgres:$(SERVICE_TOKEN)@postgres/wallet"}
+            - {name: CARRIER_URL, value: "http://carrier:8081"}
+            - {name: LAB, value: "1"}
+            - {name: SECURE_COOKIE, value: "0"} # the lab has no certificates
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 2}
+          securityContext: {runAsNonRoot: true, runAsUser: 1000, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+# Stands for the rest of the internet: a page that plays a 60 MB "film".
+apiVersion: v1
+kind: Service
+metadata: {name: film}
+spec: {selector: {app: film}, ports: [{port: 80}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: film}
+spec:
+  selector: {matchLabels: {app: film}}
+  template:
+    metadata: {labels: {app: film}}
+    spec:
+      containers:
+        - name: film
+          image: nginx:1.29-alpine
+          command:
+            - sh
+            - -c
+            - |
+              cd /usr/share/nginx/html
+              dd if=/dev/urandom of=film bs=1M count=60 2>/dev/null
+              echo '<title>Film</title><h1>Film</h1><script>const play=()=>fetch("/film",{cache:"no-store"}).then(r=>r.arrayBuffer()).catch(()=>{}).then(()=>setTimeout(play,300));play()</script>' > index.html
+              exec nginx -g 'daemon off;'
+          readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}

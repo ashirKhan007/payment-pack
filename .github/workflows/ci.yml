@@ -1,0 +1,57 @@
+name: CI
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: {POSTGRES_USER: dev, POSTGRES_PASSWORD: dev, POSTGRES_DB: postgres}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U dev" --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: sudo apt-get install -y nftables && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm test
+
+  # The real thing: a 5G core, two simulated phones, and the whole story played in two browsers that are only online through them.
+  lab:
+    # The core's database crashes on some newer kernels (MongoDB SERVER-121912), so this stays on 22.04.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - uses: helm/kind-action@v1.15.0
+        with: {cluster_name: kind}
+      - run: bash lab/up.sh
+      - run: sudo apt-get install -y ffmpeg && npx playwright-core install ffmpeg
+      - name: Ali at the shop
+        run: bash lab/connect.sh node lab/demo.ts
+        env: {VIDEO: "1"}
+      - name: Break things
+        run: SERVICE_TOKEN=$(kubectl get secret payment-pack -o jsonpath='{.data.token}' | base64 -d) node lab/drills.ts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: demo, path: out, if-no-files-found: ignore}
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -o wide
+          kubectl logs deployment/open5gs-upf -c gate --tail=60 || true
+          kubectl logs deployment/carrier --tail=40 || true
+          kubectl logs deployment/wallet --tail=40 || true
+          kubectl logs deployment/ueransim-gnb-ues --tail=30 || true
+          kubectl exec deployment/open5gs-upf -c gate -- nft list table inet pack || true
+          kubectl get events --sort-by=.lastTimestamp | tail -20

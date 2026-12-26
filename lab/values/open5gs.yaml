@@ -1,0 +1,48 @@
+# 5G core. Based on the Open5GS and UERANSIM tutorial in Gradiant/5g-charts (Apache-2.0).
+webui: {enabled: false}
+mongodb: {persistence: {enabled: false}}
+hss: {enabled: false}
+mme: {enabled: false}
+pcrf: {enabled: false}
+sgwc: {enabled: false}
+sgwu: {enabled: false}
+sepp: {enabled: false}
+smf:
+  metrics: {enabled: true}
+  config: {pcrf: {enabled: false}}
+amf:
+  config:
+    plmnList:
+      - plmn_id: {mcc: "999", mnc: "70"}
+        s_nssai: [{sst: 1, sd: "111111"}]
+nssf:
+  config:
+    nsiList: [{uri: "", sst: 1, sd: "111111"}]
+populate:
+  enabled: true
+  # Public example keys, not real SIM cards.
+  initCommands:
+    - open5gs-dbctl add_ue_with_slice 999700000000001 465B5CE8B199B49FAA5F0A2EE238A6BC E8ED289DEBA952E4283B54E88E6183CA internet 1 111111
+    - open5gs-dbctl add_ue_with_slice 999700000000002 465B5CE8B199B49FAA5F0A2EE238A6BC E8ED289DEBA952E4283B54E88E6183CA internet 1 111111
+upf:
+  # The gate shares the network of the user plane, so all phone traffic passes its filter.
+  sidecars:
+    - name: gate
+      image: payment-pack:lab
+      imagePullPolicy: Never
+      command: [node, src/gate/main.ts]
+      env:
+        - {name: SMF_URL, value: "http://open5gs-smf-metrics:9090"}
+        - {name: CHF_URL, value: "http://carrier:7777"}
+        - {name: PAYMENT_SERVICES, value: "wallet:8080"}
+        - {name: POD_IP, valueFrom: {fieldRef: {fieldPath: status.podIP}}}
+        - {name: SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: payment-pack, key: token}}}
+      securityContext:
+        runAsUser: 0
+        runAsNonRoot: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL], add: [NET_ADMIN]}
+      volumeMounts: [{name: gate-state, mountPath: /state}]
+  extraVolumes:
+    - {name: gate-state, emptyDir: {}}
