@@ -76,6 +76,32 @@ test('twenty different bills at once never overdraw the account', async () => {
   assert.equal(await balance('ali'), 0)
 })
 
+test('a payment that arrives after the shop cancelled the bill takes no money', async () => {
+  const { id, qr } = await bill()
+  assert.deepEqual((await post(shop, `/api/bills/${id}/cancel`)).json(), { cancelled: true })
+  assert.equal((await post(ali, '/api/payments', { qr })).json().cause, 'BILL_CANCELLED')
+  assert.equal(await balance('ali'), 1000_00)
+})
+
+test('a payment that arrives after Ali gave up takes no money', async () => {
+  const { qr } = await bill(), key = randomUUID()
+  assert.deepEqual((await post(ali, '/api/payments/cancel', { qr }, key)).json(), { paid: false })
+  assert.equal((await post(ali, '/api/payments', { qr }, key)).json().cause, 'PAYMENT_CANCELLED')
+  assert.equal(await balance('ali'), 1000_00)
+})
+
+test('paying and cancelling at the same moment always agree', async () => {
+  for (let i = 0; i < 10; i++) {
+    const { id, qr } = await bill(10_00), key = randomUUID(), before = await balance('ali')
+    const [paid, gaveUp, voided] = await Promise.all([
+      post(ali, '/api/payments', { qr }, key), post(ali, '/api/payments/cancel', { qr }, key), post(shop, `/api/bills/${id}/cancel`)])
+    const took = before - (await balance('ali')) === 10_00
+    assert.equal(paid.statusCode === 201, took)
+    if (took) assert.deepEqual([gaveUp.json().paid, voided.json().cancelled], [true, false])
+    else assert.equal(gaveUp.json().paid, false)
+  }
+})
+
 test('a key cannot be used for a different request', async () => {
   const key = randomUUID()
   assert.equal((await post(ali, '/api/payments', { qr: (await bill()).qr }, key)).statusCode, 201)

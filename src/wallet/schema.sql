@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS bill (
   transfer_id uuid UNIQUE REFERENCES transfer,
   payer_id    text REFERENCES account,
   paid_at     timestamptz,
-  created_at  timestamptz NOT NULL DEFAULT now()
+  cancelled_at timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CHECK (cancelled_at IS NULL OR paid_at IS NULL)
 );
 CREATE TABLE IF NOT EXISTS pack_order (
   id           uuid PRIMARY KEY,

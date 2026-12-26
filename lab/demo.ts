@@ -103,7 +103,10 @@ try {
   await ali.context().setOffline(false)
   await newMonth(12_000_000)
   await ali.getByText('No internet. Showing your last update.').waitFor({ state: 'hidden' })
-  await pause(1500)
+  // The first payment left the phone and may arrive only now. It must not take money: both sides have given up on it.
+  await ali.getByText('Rs 250 to Bismillah General Store was not paid. No money was taken.').waitFor()
+  await ali.getByText('Rs 5,000', { exact: true }).waitFor()
+  await pause(2500)
   await ali.getByRole('button', { name: 'Buy for Rs 100' }).click()
   await ali.getByText('Payment pack is on').waitFor()
   await pause(2000)
@@ -120,6 +123,10 @@ try {
   say('Ali paid, and the shop sees it')
   await pause(3000)
   await Promise.all([ali.screenshot({ path: `${OUT}/5-paid.png` }), shop.screenshot({ path: `${OUT}/6-received.png` })])
+  await ali.getByRole('button', { name: 'Close' }).click()
+  await ali.getByText('Rs 4,650', { exact: true }).waitFor()
+  say('5,000 minus one pack and one bill: Rs 4,650')
+  await pause(2500)
 
   const network = await (await browser.newContext({ viewport: { width: 1100, height: 820 } })).newPage()
   await network.goto(`${CARRIER}/network.html`)

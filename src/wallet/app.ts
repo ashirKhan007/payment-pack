@@ -95,25 +95,41 @@ export function walletApp({ db, orders, carrier, webRoot, secureCookie = false }
     if (!rows[0]) throw new Problem(404, 'BILL_NOT_FOUND', 'Bill not found')
     return rows[0]
   })
+  // A payment can arrive late: the phone's network may deliver it minutes after the customer gave up and left.
+  // So a cancelled bill must be refused here, not only disappear from the screen.
+  app.post<{ Params: { id: string } }>('/api/bills/:id/cancel', async (request) => {
+    const shop = await only(request, 'shop')
+    const { rowCount } = await db.query(
+      'UPDATE bill SET cancelled_at = coalesce(cancelled_at, now()) WHERE id = $1 AND shop_id = $2 AND paid_at IS NULL', [request.params.id, shop.accountId])
+    return { cancelled: rowCount === 1 }
+  })
 
-  app.post<{ Body: { qr: string } } & Keyed>('/api/payments', {
-    schema: { headers: keyHeader, body: { type: 'object', required: ['qr'], properties: { qr: { type: 'string', minLength: 20, maxLength: 512 } } } },
-  }, async (request, reply) => {
+  const payment = { headers: keyHeader, body: { type: 'object', required: ['qr'], properties: { qr: { type: 'string', minLength: 20, maxLength: 512 } } } }
+  app.post<{ Body: { qr: string } } & Keyed>('/api/payments', { schema: payment }, async (request, reply) => {
     const user = await only(request, 'customer')
     const code = decodeQr(request.body.qr)
     const answer = await once(db, user.accountId, request.headers['idempotency-key'], { qr: request.body.qr }, async (tx) => {
-      const { rows } = await tx.query<{ shop_id: string; amount: number; qr: string; transfer_id: string | null; expired: boolean; name: string }>(
+      const { rows } = await tx.query<{ shop_id: string; amount: number; qr: string; transfer_id: string | null; cancelled_at: Date | null; expired: boolean; name: string }>(
         `SELECT b.*, b.expires_at < now() AS expired, a.name FROM bill b JOIN account a ON a.id = b.shop_id WHERE b.id = $1 FOR UPDATE OF b`, [code.billId])
       const bill = rows[0]
       // The amount and shop come from our own record. A code that says something else was changed by someone.
       if (!bill || bill.qr !== request.body.qr) throw new Problem(404, 'BILL_NOT_FOUND', 'This bill does not exist')
       if (bill.transfer_id) throw new Problem(409, 'ALREADY_PAID', 'This bill is already paid')
+      if (bill.cancelled_at) throw new Problem(409, 'BILL_CANCELLED', 'The shop cancelled this bill')
       if (bill.expired) throw new Problem(409, 'BILL_EXPIRED', 'This bill has expired. Ask the shop for a new one')
       const id = await transfer(tx, 'payment', user.accountId, bill.shop_id, bill.amount)
       await tx.query('UPDATE bill SET transfer_id = $2, payer_id = $3, paid_at = now() WHERE id = $1', [code.billId, id, user.accountId])
       return { status: 201, body: { id, amountPaisa: bill.amount, shop: bill.name } }
     })
     return reply.code(answer.status).send(answer.body)
+  })
+
+  // Settles a payment that got no answer. Either it was made, or from now on it cannot be: its key is used up.
+  app.post<{ Body: { qr: string } } & Keyed>('/api/payments/cancel', { schema: payment }, async (request) => {
+    const user = await only(request, 'customer')
+    const answer = await once(db, user.accountId, request.headers['idempotency-key'], { qr: request.body.qr }, async () => (
+      { status: 409, body: { title: 'Conflict', status: 409, detail: 'You cancelled this payment', cause: 'PAYMENT_CANCELLED' } }))
+    return { paid: answer.status === 201 }
   })
 
   if (webRoot) {

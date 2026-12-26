@@ -22,7 +22,11 @@ function Shop() {
     event.preventDefault()
     try { setBill(await api<Bill>('/api/bills', { key: newKey(), body: { amountPaisa: Math.round(Number(amount) * 100) } })); setProblem('') } catch (error) { setProblem((error as Error).message) }
   }
-  const next = () => { setBill(null); setAmount(''); void me.reload() }
+  const cancel = async () => {
+    // If the customer paid in this very moment, the bill stays and shows the payment.
+    try { if ((await api<{ cancelled: boolean }>(`/api/bills/${bill!.id}/cancel`, { method: 'POST' })).cancelled) next(); else void live.reload() } catch (error) { setProblem((error as Error).message) }
+  }
+  const next = () => { setBill(null); setAmount(''); setProblem(''); void me.reload() }
   return (
     <main className="app shop">
       <header><p>{me.data.name}</p></header>
@@ -33,7 +37,7 @@ function Shop() {
           <p className="problem" role="alert">{problem}</p>
         </form>
       )}
-      {bill && !paid && <section className="code"><h1>{rupees(bill.amountPaisa)}</h1><Qr text={bill.qr} /><p>{live.data?.expired ? 'This code has expired.' : 'Waiting for the customer to pay'}</p><button className="plain" onClick={next}>Cancel</button></section>}
+      {bill && !paid && <section className="code"><h1>{rupees(bill.amountPaisa)}</h1><Qr text={bill.qr} /><p>{live.data?.expired ? 'This code has expired.' : 'Waiting for the customer to pay'}</p><p className="problem" role="alert">{problem}</p><button className="plain" onClick={cancel}>Cancel</button></section>}
       {paid && <section className="received"><p>Received</p><h1>{rupees(paid.amountPaisa)}</h1><p>from {paid.payer}</p><button onClick={next}>Next customer</button></section>}
     </main>
   )
