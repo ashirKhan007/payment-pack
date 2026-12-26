@@ -12,10 +12,14 @@ net.createServer((browser) => {
   browser.once('data', () => {
     browser.write(Buffer.from([5, 0]))
     browser.once('data', (request: Buffer) => {
-      if (request[1] !== 1 || request[3] !== 1) return browser.end(Buffer.from([5, 7, 0, 1, 0, 0, 0, 0, 0, 0]))
-      const target = net.connect({ localAddress: localAddress!, host: [...request.subarray(4, 8)].join('.'), port: request.readUInt16BE(8) })
+      // Browsers send even a plain IPv4 address in the form meant for names. Real names are refused: the lab has no DNS.
+      const named = request[3] === 3
+      const end = named ? 5 + request[4]! : 8
+      const host = named ? request.toString('latin1', 5, end) : [...request.subarray(4, 8)].join('.')
+      if (request[1] !== 1 || !net.isIPv4(host)) return browser.end(Buffer.from([5, 4, 0, 1, 0, 0, 0, 0, 0, 0]))
+      const target = net.connect({ localAddress: localAddress!, host, port: request.readUInt16BE(end) })
       target.once('connect', () => { browser.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0])); browser.pipe(target).pipe(browser) })
-      target.on('error', (error) => { console.log(`${localAddress}: ${error.message}`); browser.destroy() })
+      target.on('error', () => browser.destroy())
       target.on('close', () => browser.destroy())
       browser.on('close', () => target.destroy())
     })
