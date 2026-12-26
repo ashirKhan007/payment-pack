@@ -15,6 +15,10 @@ for _ in $(seq 60); do ALI=$(address_of 920000000001) && SHOP=$(address_of 92000
 echo "Ali's phone is $ALI, the shop's phone is $SHOP"
 
 PHONES=$(pgrep -f nr-ue | tail -1)
+in_phones() { sudo nsenter -t "$PHONES" -n "$@"; }
+pgrep -af nr-ue; in_phones ip rule; in_phones ip route show table all | head -20; in_phones ip -br addr
+in_phones curl -s -m 4 --interface "$ALI" -w '%{http_code}\n' "http://$(kubectl get service wallet -o jsonpath='{.spec.clusterIP}'):8080/healthz" || true
+in_phones curl -s -m 4 --interface uesimtun0 -w '%{http_code}\n' "http://$(kubectl get service wallet -o jsonpath='{.spec.clusterIP}'):8080/healthz" || true
 for pair in "1081 $ALI" "1082 $SHOP"; do
   # shellcheck disable=SC2086  # two arguments
   sudo nsenter -t "$PHONES" -n "$(command -v node)" lab/socks.ts $pair &

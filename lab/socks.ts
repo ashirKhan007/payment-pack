@@ -15,7 +15,7 @@ net.createServer((browser) => {
       if (request[1] !== 1 || request[3] !== 1) return browser.end(Buffer.from([5, 7, 0, 1, 0, 0, 0, 0, 0, 0]))
       const target = net.connect({ localAddress: localAddress!, host: [...request.subarray(4, 8)].join('.'), port: request.readUInt16BE(8) })
       target.once('connect', () => { browser.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0])); browser.pipe(target).pipe(browser) })
-      target.on('error', () => browser.destroy())
+      target.on('error', (error) => { console.log(`${localAddress}: ${error.message}`); browser.destroy() })
       target.on('close', () => browser.destroy())
       browser.on('close', () => target.destroy())
     })
