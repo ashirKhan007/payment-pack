@@ -1,5 +1,5 @@
 /** Breaks the running lab on purpose and checks what Ali's phone can do afterwards. Run it after lab/demo.ts. */
-import { execFile, spawn } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { promisify } from 'node:util'
 
@@ -11,7 +11,7 @@ const TOKEN = process.env.SERVICE_TOKEN!
 
 interface Phone { msisdn: string; online: boolean; ip: string; internet: { totalBytes: number; usedBytes: number }; pack: { totalBytes: number; usedBytes: number } | null }
 
-let forward = spawn('true')
+let forward: ChildProcess = spawn('true')
 async function connectCarrier() {
   forward.kill()
   forward = spawn('kubectl', ['port-forward', 'service/carrier', '9081:8081'], { stdio: 'ignore' })
