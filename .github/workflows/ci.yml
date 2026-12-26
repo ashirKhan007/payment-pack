@@ -20,7 +20,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      - run: sudo apt-get install -y nftables && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: sudo apt-get update -q && sudo apt-get install -yq nftables && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm test
 
   # The real thing: a 5G core, two simulated phones, and the whole story played in two browsers that are only online through them.
@@ -36,7 +36,7 @@ jobs:
       - uses: helm/kind-action@v1.15.0
         with: {cluster_name: kind}
       - run: bash lab/up.sh
-      - run: sudo apt-get install -y ffmpeg && npx playwright-core install ffmpeg
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg && npx playwright-core install ffmpeg
       - name: Ali at the shop
         run: bash lab/connect.sh node lab/demo.ts
         env: {VIDEO: "1"}
