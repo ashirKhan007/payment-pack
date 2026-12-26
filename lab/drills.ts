@@ -41,14 +41,15 @@ async function waitFor(what: string, check: () => Promise<boolean>, seconds = 90
 const service = async (name: string) => kubectl('get', 'service', name, '-o', 'jsonpath={.spec.clusterIP}')
 const WALLET = `http://${await service('wallet')}:8080/healthz`, FILM = `http://${await service('film')}`
 /** Uses Ali's 5G connection, never the pod's own network. Returns the bytes received, or null without an answer. */
-async function fromAli(url: string, seconds = 4): Promise<number | null> {
+async function fromAli(url: string, seconds = 4, ...options: string[]): Promise<number | null> {
   const { stdout } = await run('kubectl', ['exec', 'deployment/ueransim-gnb-ues', '--', 'curl', '-s', '-o', '/dev/null', '--noproxy', '*',
-    '--interface', address, '--max-time', String(seconds), '-w', '%{http_code} %{size_download}', url]).catch((error: { stdout: string }) => ({ stdout: error.stdout }))
+    '--interface', address, '--max-time', String(seconds), '-w', '%{http_code} %{size_download}', ...options, url]).catch((error: { stdout: string }) => ({ stdout: error.stdout }))
   const [code, size] = (stdout ?? '').split(' ')
-  return code === '200' ? Number(size) : null
+  return code === '200' || code === '206' ? Number(size) : null
 }
 const canPay = async () => (await fromAli(WALLET)) !== null
-const hasInternet = async () => (await fromAli(`${FILM}/`)) !== null
+/** The last few bytes of a month can still carry a tiny page, so this asks for 50 kB. */
+const hasInternet = async () => (await fromAli(`${FILM}/film`, 4, '--range', '0-49999')) === 50_000
 
 const results: string[] = []
 function expect(what: string, actual: boolean, wanted = true) {

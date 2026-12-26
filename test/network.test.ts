@@ -133,6 +133,22 @@ test('usage is counted once when the charging function dies and comes back', asy
   await until('all usage is reported', async () => (await usage()).internet.usedBytes === packets.passed.get('net_10_45_0_2'), 8000)
 })
 
+test('many phones at once are all served without errors', async (t) => {
+  const errors = t.mock.method(console, 'error', () => {})
+  const more = Array.from({ length: 30 }, (_, i) => ({ ...ALI, supi: `imsi-9997000000001${10 + i}`, ip: `10.45.1.${i + 1}` }))
+  for (const [i, { supi }] of more.entries()) {
+    await db.query('INSERT INTO subscriber VALUES ($1, $2)', [supi, `9200000001${10 + i}`])
+    await startMonth(db, supi, 5_000_000)
+  }
+  phones = [ALI, ...more]
+  await until('all phones are online', () => more.every(({ ip }) => packets.packet(ip, 'internet', 100)))
+  for (const { ip } of more) packets.packet(ip, 'internet', 1_900_000)
+  gate.reauthorize()
+  const counted = async () => (await db.query<{ n: number }>('SELECT count(*) AS n FROM allowance WHERE used_bytes >= 1900100')).rows[0]!.n
+  await until('all usage is counted', async () => (await counted()) === 30)
+  assert.deepEqual(errors.mock.calls.map((call) => call.arguments), [])
+})
+
 test('an answer that got lost is given again without charging twice', async () => {
   await stop()
   const { ref } = (await db.query<{ ref: string }>('SELECT ref FROM charging_session WHERE closed_at IS NULL')).rows[0]!

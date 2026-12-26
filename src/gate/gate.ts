@@ -40,6 +40,7 @@ export interface GateConfig { chf: string; token: string; notifyUri: string; sta
 export class Gate {
   private phones = new Map<string, Phone>()
   private refresh = false
+  private lastSave: Promise<void> = Promise.resolve()
   private readonly packets: Packets
   private readonly config: GateConfig
   private readonly find: () => Promise<Connection[]>
@@ -64,9 +65,14 @@ export class Gate {
     }
   }
 
-  private async save(): Promise<void> {
-    await writeFile(`${this.config.stateFile}.new`, JSON.stringify([...this.phones]))
-    await rename(`${this.config.stateFile}.new`, this.config.stateFile)
+  /** Phones are served at the same time but share one file, so writes wait for each other. */
+  private save(): Promise<void> {
+    const written = this.lastSave.then(async () => {
+      await writeFile(`${this.config.stateFile}.new`, JSON.stringify([...this.phones]))
+      await rename(`${this.config.stateFile}.new`, this.config.stateFile)
+    })
+    this.lastSave = written.catch(() => {})
+    return written
   }
 
   /** The charging function has news. The next tick asks for new grants. */
