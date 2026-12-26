@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { megabytes, usePolling, type Usage } from './api.ts'
+import { isFinished, megabytes, usePolling, type Usage } from './api.ts'
 import './style.css'
 
 interface Network { subscribers: Usage[]; events: { id: number; at: string; text: string; msisdn: string }[] }
@@ -22,7 +22,7 @@ function Screen() {
       {error && <p className="problem">{error.message}</p>}
       <div className="phones">
         {data?.subscribers.map((phone) => {
-          const left = phone.internet.totalBytes - phone.internet.usedBytes
+          const left = isFinished(phone) ? 0 : phone.internet.totalBytes - phone.internet.usedBytes
           const packLeft = phone.pack ? phone.pack.totalBytes - phone.pack.usedBytes : 0
           return (
             <section key={phone.msisdn}>

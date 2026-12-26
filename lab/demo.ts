@@ -54,7 +54,7 @@ const useUpData = async (page: Page) => {
   const film = await page.context().newPage()
   await film.goto(FILM, { waitUntil: 'commit' })
   await page.bringToFront()
-  for (let i = 0; (await internetLeft()) > 3000; i++) {
+  for (let i = 0; (await internetLeft()) > 10_000; i++) {
     if (i > 120) throw new Error(`data did not run out, ${await internetLeft()} bytes left`)
     await new Promise((resolve) => setTimeout(resolve, 500))
   }

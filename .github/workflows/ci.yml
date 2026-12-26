@@ -28,6 +28,7 @@ jobs:
     # The core's database crashes on some newer kernels (MongoDB SERVER-121912), so this stays on 22.04.
     runs-on: ubuntu-22.04
     timeout-minutes: 30
+    permissions: {contents: write} # only for the branch with the demo pictures
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
@@ -42,9 +43,14 @@ jobs:
         env: {VIDEO: "1"}
       - name: Break things
         run: SERVICE_TOKEN=$(kubectl get secret payment-pack -o jsonpath='{.data.token}' | base64 -d) node lab/drills.ts
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: {name: demo, path: out, if-no-files-found: ignore}
+      - name: Demo video
+        run: bash lab/video.sh
+      - name: Publish pictures and video on the "media" branch
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          rm -f out/*.y4m out/qr.png && cd out && git init -qb media && git add . && \
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Demo of ${GITHUB_SHA::7}" && \
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" media
       - name: Diagnostics
         if: failure()
         run: |

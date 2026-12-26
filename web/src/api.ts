@@ -52,3 +52,5 @@ export function usePolling<T>(path: string | null, ms: number) {
 export const rupees = (paisa: number) => `Rs ${(Math.abs(paisa) / 100).toLocaleString('en-PK', { minimumFractionDigits: paisa % 100 ? 2 : 0 })}`
 export const megabytes = (bytes: number) => `${(Math.max(0, bytes) / 1e6).toFixed(bytes < 10e6 && bytes > 0 ? 1 : 0)} MB`
 export interface Usage { online: boolean; ip: string | null; msisdn: string; internet: { totalBytes: number; usedBytes: number }; pack: { expiresAt: string; totalBytes: number; usedBytes: number } | null }
+/** So little is left that the next few packets will not fit. */
+export const isFinished = (usage: Usage) => usage.internet.totalBytes - usage.internet.usedBytes < 10_000

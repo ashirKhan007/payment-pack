@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { decodeQrForDisplay, type Bill } from './bill.ts'
-import { api, ApiError, megabytes, newKey, NoInternet, rupees, usePolling, type Usage } from './api.ts'
+import { api, ApiError, isFinished, megabytes, newKey, NoInternet, rupees, usePolling, type Usage } from './api.ts'
 import { Login } from './login.tsx'
 import { Scanner } from './scanner.tsx'
 import './style.css'
@@ -48,7 +48,7 @@ function DataCard({ data, reload }: { data: Data; reload: () => Promise<void> })
   const [key, setKey] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
   const { usage, order } = data
-  const left = usage ? usage.internet.totalBytes - usage.internet.usedBytes : 0
+  const left = usage && !isFinished(usage) ? usage.internet.totalBytes - usage.internet.usedBytes : 0
   const running = order?.status === 'PAID' || order?.status === 'CANCELLING'
   const buy = async () => {
     // The same key is used until there is an answer, so tapping again can never pay twice.
